@@ -64,3 +64,30 @@ TEST_CASE(SUITE("Responds to non-READ request while waiting for unsolicited conf
 
     REQUIRE(t.lower->PopWriteAsHex().empty()); // shouldn't send anything else
 }
+
+TEST_CASE(SUITE("An unsolicited confirm received while transmitting is not overwritten by the next request"))
+{
+    OutstationConfig config;
+    config.params.allowUnsolicited = true;
+    OutstationTestObject t(config, configure::by_count_of::analog_input(1));
+    t.LowerLayerUp();
+
+    REQUIRE(t.lower->PopWriteAsHex() == "F0 82 80 00"); // null unsolicited, still transmitting
+
+    t.SendToOutstation("C0 15 3C 02 06"); // disable unsolicited, deferred until the transmission completes
+    t.OnTxReady();
+    REQUIRE(t.lower->PopWriteAsHex() == "C0 81 80 00"); // its response, still transmitting
+
+    // The master confirms the null unsolicited and sends its next request before the outstation
+    // has seen the response's transmission complete.
+    t.SendToOutstation("D0 00");
+    t.SendToOutstation("C1 18"); // record current time
+    t.OnTxReady();
+    REQUIRE(t.lower->PopWriteAsHex() == "C1 81 80 00");
+    t.OnTxReady();
+
+    // The unsolicited confirm was processed: a READ is answered at once, not after the
+    // unsolicited confirm timeout.
+    t.SendToOutstation("C2 01 1E 00 06");
+    REQUIRE(t.lower->PopWriteAsHex() == "C2 81 80 00 1E 01 00 00 00 02 00 00 00 00");
+}

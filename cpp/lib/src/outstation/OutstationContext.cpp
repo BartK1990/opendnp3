@@ -199,6 +199,15 @@ bool OContext::ProcessObjects(const ParsedRequest& request)
 
     if (this->isTransmitting)
     {
+        // An unsolicited confirm needs no response and confirming starts no transmission, so it is
+        // processed now. Deferred, it was overwritten when the master's next request arrived before
+        // the transmission completed: the outstation then kept waiting for the confirm and held
+        // every READ until the unsolicited confirm timeout.
+        if (request.header.function == FunctionCode::CONFIRM && request.header.control.UNS)
+        {
+            return this->ProcessConfirm(request);
+        }
+
         this->deferred.Set(request);
         return true;
     }
